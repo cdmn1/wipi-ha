@@ -110,3 +110,5 @@ jobs:
       - name: Cleanup
         if: always()
         run: docker rm -f wipi-ha-test || true
+
+# 2026-11-30: keep the smoke-test CSV schema aligned with the catalogue's region field.
