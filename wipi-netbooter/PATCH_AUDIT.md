@@ -1,9 +1,10 @@
 # Naomi patch and header-settings audit
 
-**Updated:** 2026-11-23 (second-pass source and safety review)  
+**Updated:** 2026-11-30 (third-pass source, implementation and CI review)  
 **Repository:** cdmn1/wipi-ha, branch wipi-x86-port  
 **Scope:** wipi-netbooter/  
-**App version in this change:** 0.4.4
+**App version inspected:** 0.4.14  
+**Branch head inspected:** 079f81bc48dcb0923e06e8f728d5ced58aeda23a
 
 This audit distinguishes upstream patch definitions from verified hardware behavior. The added patches are optional and remain disabled until a user selects them. No physical cabinet test is claimed.
 
@@ -16,6 +17,95 @@ This audit distinguishes upstream patch definitions from verified hardware behav
 - Switched upstream multi-hunk patches to arcadeutils BinaryDiff. It checks the declared file size and every expected byte before applying any hunk.
 - Removed the SFZ3 Upper region-unlock option and its code path. Legacy saved selections are filtered out and never applied.
 - Left the existing Illvelo Force Free Play definition and behavior unchanged.
+
+## 2026-11-30 follow-up: native settings and current implementation
+
+### Current implementation inspected
+
+The current 0.4.14 branch still uses the two patch paths documented above:
+
+- Direct two-byte patches in `app.py` require the expected source bytes and, where declared, an exact image size. Most legacy DragonMinded Free Play / Silent Attract entries do not have a published ROM hash or serial guard, so their two-byte preimage is a fail-safe applicability check, not proof of a particular regional/revision dump.
+- Vendored `.binpatch` files use `BinaryDiff.can_patch()`, the declared file size and explicit expected-byte preconditions for every hunk. The catalogue rejects wildcard preconditions; the MVC2 unlock additionally checks serial `BBG0`.
+- Patch choices are opt-in. The SFZ3 Upper region-unlock definition remains absent and legacy `naomi_region_unlock` selections are discarded. The separate SFZ3 Upper Free Play and Silent Attract entries remain unrelated options.
+- The Modern and Classic EEPROM editors read ROM serial/region-aware settings and save validated profiles to `/data/naomi_settings_profiles.json`. They still do **not** attach those profiles to the outgoing ROM. There is no general Naomi header editor in the current app.
+- The existing Illvelo Force Free Play definition remains unchanged.
+
+### Additional title-specific configuration: The House of the Dead 2
+
+| Game | ROM/revision requirement | Mechanism (no byte patch) | Purpose | Confidence |
+|---|---|---|---|---|
+| The House of the Dead 2 (Naomi) | No binary revision identifier is needed for this documented test-menu setting; this is not a ROM patch | Naomi Test Mode → Coin Assignments → Coin/Credit Setting **#27 (Free Play)**. The Sega owner/operator manual explicitly lists #27 as Free Play. No offset or expected/replacement bytes. | Native Free Play without a game-code patch | High for the menu option and its meaning; no new WiPi behavior or cabinet test claimed |
+
+The same manual documents **Advertise Sound** under System Assignments. If HOTD2 reverts to coin play after a cold power cycle, a later community support exchange points to the Naomi board's coin-cell battery as a likely persistence issue; that is a hardware-maintenance lead, not a patch. Do not create a speculative HOTD2 byte patch for this.
+
+### Naomi ROM-header configuration: exact documented fields
+
+DragonMinded's `docs/naomi.md` and MetalliC's follow-up describe supported BIOS/header configuration, which is distinct from game-specific EEPROM settings and from a region-unlock hack.
+
+**Per-region system EEPROM defaults**
+
+There are eight 16-byte default records beginning at `0x1E0`, one record per header region slot. The five named regions exposed by `naomiutils` are:
+
+| Region | Record offset |
+|---|---:|
+| Japan | `0x1E0` |
+| USA | `0x1F0` |
+| Export | `0x200` |
+| Korea | `0x210` |
+| Australia | `0x220` |
+
+Within each 16-byte record:
+
+| Relative offset | Meaning |
+|---:|---|
+| `+0` | Apply-defaults flag; `1` enables the following system defaults |
+| `+1` | Bit 0: force vertical orientation; bit 1: disable attract/advertise sound |
+| `+2` | Coin chute type: `0` common, `1` individual |
+| `+3` | Coin/credit preset: `1–27`; `27` is Free Play; `28` selects manual coin settings |
+| `+4` | Coin chute 1 rate for manual settings |
+| `+5` | Coin chute 2 rate for manual settings |
+| `+6` | Credit rate for manual settings |
+| `+7` | Bonus-credit rate for manual settings |
+| `+8..+15` | Eight sequence-text selectors referencing the table at `0x260` |
+
+The sequence-text table at `0x260` contains eight 32-byte, space-padded strings used for coin/credit messages. The first four-byte examples documented by MetalliC are `01 02 00 1B` for horizontal + advertise sound off + common chute + Free Play, and `01 03 00 1B` for vertical + advertise sound off + common chute + Free Play. These are examples, not safe universal bytes to paste into every title without considering region and orientation.
+
+The user's simplified Coin/Credit Assignment editor remains limited to #1 and #27. The manual-rate fields are documented by the format but are intentionally not being exposed as casual options.
+
+**BIOS compatibility fields**
+
+| Header offset | Field | Documented values / behavior |
+|---:|---|---|
+| `0x428` | Supported-region mask | Bits 0–4: Japan, USA, Export, Korea, Australia |
+| `0x429` | Supported-player mask | Bits 0–3: 1, 2, 3, 4 players; zero means no restriction |
+| `0x42A` | Monitor-frequency mask | Bit 0: 31 kHz; bit 1: 15 kHz; zero means either |
+| `0x42B` | Display-orientation mask | Bit 0: horizontal; bit 1: vertical; zero means either |
+| `0x42C` | ROM/DIMM serial check | `1` enables the BIOS serial-number check |
+| `0x42D` | Service-button type | `0` common; `1` individual |
+
+The four-byte game serial is at `0x134`. The library exposes these fields through `NaomiRom.defaults`, `regions`, `players`, `frequencies`, `orientations`, `servicetype`, `serial`, `names` and `sequencetexts`; prefer those accessors over raw offsets if a future editor is implemented.
+
+**Safety distinction:** the supported-region mask at `0x428` is a BIOS compatibility constraint, not a general-purpose region-unlock patch. Do not widen it indiscriminately. In particular, do not restore or enable the known-problematic SFZ3 Upper region-unlock patch.
+
+### EEPROM/SRAM mechanisms and title identification
+
+- Naomi game EEPROM definitions are selected by the four-byte game serial in the ROM header, not by a filename. The library documents serial-specific definition files, conditional/read-only settings, and creation of valid 128-byte EEPROM images. Examples already present in the project research include MVC2 `BBG0` and Monkey Ball `BDF0`.
+- `SettingsManager.from_rom(rom, region)` creates region-correct defaults; `to_eeprom()` produces the EEPROM bytes.
+- `NaomiSettingsPatcher.put_eeprom()` can attach a valid EEPROM to a ROM for netboot, using an executable stub. The library documentation explicitly notes that this is not a platform-supported feature. It must be treated as a separate future integration with its own tests and cabinet validation, not assumed to be active because the editor can save a profile.
+- Ikaruga uses a 32 KiB SRAM settings path rather than the standard game EEPROM. Attaching SRAM can overwrite saved high scores; no automatic SRAM attachment is proposed.
+- Atomiswave-conversion SRAM/unlock patches remain out of the native Naomi catalogue.
+
+### Candidate disposition this pass
+
+- **Added to the audit, not the byte-patch catalogue:** The House of the Dead 2 native Free Play setting (#27); no ROM patch is required.
+- **No new byte patch enabled:** the currently vendored Crazy Taxi, Jambo Safari, MVC2 and CvS2 additions remain the supported documented set. The original universal Free Play / Silent Attract thread supplies known-working offsets but does not publish hashes or full revision identifiers for most titles.
+- **Still deferred:** CvS 2000 all-character unlock (rewrites game-ID header bytes and lacks a strong full revision identity); Guilty Gear X EEPROM auto-initialization (exact upstream hunks are recorded below, but the current app does not attach saved EEPROM profiles); unverified requests for HOTD2 patching; and generic JVS bypass ideas.
+- **No new offsets were guessed.** The SFZ3 Upper region-unlock remains removed, and Illvelo remains untouched.
+
+### CI baseline issue found during this audit
+
+The branch head inspected above had a failing GitHub Actions smoke test even though all 10 Python patch tests passed. The failure was a stale assertion in `.github/workflows/build.yml`: it expected the old 18-column ROM catalogue CSV header and did not include the `region` column already written by the current application since the 0.4.12 region-metadata change. This pass updates that test expectation only; no runtime app code is changed. The resulting workflow run is the verification for this correction.
+
 
 ## Additional Force Free Play / Silent Attract coverage
 
@@ -158,5 +248,9 @@ Primary project and patch implementation:
 Community and API documentation:
 - DragonMinded's Universal Naomi Free-Play and No-Attract-Sound patch discussion: https://www.arcade-projects.com/threads/universal-naomi-free-play-and-no-attract-sound-patches.11202/
 - DragonMinded's Naomi EEPROM presets / header protection discussion: https://www.arcade-projects.com/threads/netboot-naomi-with-eeprom-presets.18977/
-- EEPROM settings library and ROM-header API: https://pypi.org/project/naomiutils/0.5.3/
+- EEPROM settings library and ROM-header API: https://pypi.org/project/naomiutils/
 - BinaryDiff patch format and expected-byte / file-size validation: https://pypi.org/project/arcadeutils/
+- Sega, *The House of the Dead 2* Naomi Owner's Manual (Manual No. 420-6428-T1), Coin Assignments and System Assignments: https://manualzz.com/doc/46377645/sega-the-house-of-the-dead-2-arcade-game-owner-s-manual
+- Community confirmation that HOTD2 already supports Free Play, plus coin-cell persistence troubleshooting: https://www.arcade-projects.com/threads/universal-naomi-free-play-and-no-attract-sound-patches.11202/page-3
+- DragonMinded's original thread, including MetalliC's documented header defaults: https://www.arcade-projects.com/threads/universal-naomi-free-play-and-no-attract-sound-patches.11202/
+- DragonMinded Naomi ROM header and EEPROM reverse-engineering notes: https://github.com/DragonMinded/netboot/blob/trunk/docs/naomi.md

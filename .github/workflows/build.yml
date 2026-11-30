@@ -105,7 +105,7 @@ jobs:
           python3 -c 'import json; d=json.load(open("/tmp/catalogue.json")); assert d["ok"]'
           curl -fsS http://127.0.0.1:8256/api/games >/tmp/updated-games.json
           python3 -c 'import json; g=json.load(open("/tmp/updated-games.json"))["games"][0]; assert g["name"] == "Edited Sample" and g["favourite"] and g["catalogued"]'
-          python3 -c 'import csv; p="test-share/fileset/csv/romsinfo.csv"; f=open(p,newline=""); r=csv.reader(f); h=next(r); assert h == ["system","romname","image","video","description","lcd_description","manufacturer","year","genre","rating","orientation","controls","enabled","favourite","openjvs","openffb","game_id","audit_name"]'
+          python3 -c 'import csv; p="test-share/fileset/csv/romsinfo.csv"; f=open(p,newline=""); r=csv.reader(f); h=next(r); assert h == ["system","romname","image","video","description","lcd_description","manufacturer","year","genre","rating","orientation","controls","enabled","favourite","openjvs","openffb","game_id","audit_name","region"]'
           docker rm -f wipi-ha-test
       - name: Cleanup
         if: always()
