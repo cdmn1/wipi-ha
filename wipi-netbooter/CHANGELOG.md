@@ -3,7 +3,7 @@
 ## 0.4.14
 
 - Fixed a Classic interface JavaScript syntax error introduced by the region flag rendering update; the game list and game detail now use the same local flag graphics.
-- Refreshed the Naomi patch audit with the House of the Dead 2 native Free Play setting, the complete documented Naomi header/default fields, and the distinction between saved EEPROM profiles and profiles actually attached to a netboot image. No speculative byte patches or runtime patch changes were added.
+- Refreshed the Naomi patch audit with the House of the Dead 2 native Free Play setting, the complete documented Naomi header/default fields, and the distinction between saved EEPROM profiles and profiles actually attached to a netboot image. A 2026-12-07 source re-check confirms DragonMinded recommends EEPROM attachment over legacy byte-patch generators; no speculative byte patches or runtime changes were added.
 - Corrected the GitHub Actions CSV smoke-test schema to include the catalogue `region` column introduced in 0.4.12.
 
 
