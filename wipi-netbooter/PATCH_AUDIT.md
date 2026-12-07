@@ -254,3 +254,52 @@ Community and API documentation:
 - Community confirmation that HOTD2 already supports Free Play, plus coin-cell persistence troubleshooting: https://www.arcade-projects.com/threads/universal-naomi-free-play-and-no-attract-sound-patches.11202/page-3
 - DragonMinded's original thread, including MetalliC's documented header defaults: https://www.arcade-projects.com/threads/universal-naomi-free-play-and-no-attract-sound-patches.11202/
 - DragonMinded Naomi ROM header and EEPROM reverse-engineering notes: https://github.com/DragonMinded/netboot/blob/trunk/docs/naomi.md
+
+
+## 2026-12-07 follow-up: upstream re-check and candidate disposition
+
+### Current implementation re-inspected
+
+Re-read the current `app.py`, patch definitions, vendored patch files, tests, `config.yaml` and changelog at branch head `21b81ad97cfaecceb42a9c87ebd82493bab7b416` (app version 0.4.14).
+
+- The catalogue still has the direct DragonMinded Force Free Play / Silent Attract definitions, Crazy Taxi and Jambo Safari upstream BinaryDiff files, and the MVC2/CvS2 unlock files described above.
+- Direct byte patches check their expected bytes and declared image size where available. Their historical source generally does not publish per-revision hashes, so title/filename plus a short preimage is not equivalent to a full dump identity.
+- BinaryDiff patch files are checked for complete, non-wildcard preimages; the code checks applicability before applying. MVC2 also has a BBG0 serial guard. CvS2 unlock definitions remain less strongly identified because upstream does not supply a game serial guard.
+- Patch choices remain opt-in. The SFZ3 Upper region-unlock option and application path remain absent; stale legacy selections are filtered. The separate SFZ3 Upper Free Play and Silent Attract options are not that region-unlock.
+- The Illvelo Force Free Play definition is unchanged.
+
+### Fresh source findings
+
+DragonMinded's own netboot README explicitly calls the Free Play and No-Attract patch generators obsolete for normal Naomi configuration: it recommends the supported `attach_settings` / `edit_settings` path instead. That path attaches a 128-byte EEPROM to the ROM using a small settings-writing stub, or lets an existing emulator EEPROM be attached. It also warns that some games protect their ROM header and may freeze if modified; the corresponding `noprotect` patch must be applied first. This confirms that a future EEPROM-application feature is a more useful expansion than accumulating further isolated coin/sound byte patches.
+
+The README also confirms that settings definitions are keyed by the four-byte ROM serial, and that settings can be applied on-the-fly by the netboot sender. The current WiPi implementation still only saves profiles locally; it does not yet attach those profiles to the outgoing ROM. Therefore no EEPROM auto-application is claimed or implemented in this audit.
+
+The original DragonMinded community thread records the historical per-title offsets and explains that the generator discovers the relevant code routine. It also records MetalliC's later BIOS-supported header-default mechanism. These are valuable primary/community references, but they do not supply complete hashes/revision IDs for most old direct-offset entries. The upstream patch directory, rather than the old forum table, is the current source of truth for multi-hunk patches.
+
+### New candidates and decision
+
+| Candidate | Identification / mechanism | Exact bytes / setting | Purpose | Confidence and decision |
+|---|---|---|---|---|
+| Naomi system defaults (all supported Naomi titles) | Valid Naomi ROM header; use `NaomiRom.defaults` and the matching region enum, not a filename alias | Existing documented per-region defaults records at 0x1E0 (Japan), 0x1F0 (USA), 0x200 (Export), 0x210 (Korea), 0x220 (Australia); record fields and bit meanings are listed earlier in this audit. No game-code byte patch. | Set BIOS-created system EEPROM defaults such as orientation, advertise sound, coin chute and coin/credit preset | High for documented library/header mechanism. Already documented; no new runtime UI because it needs careful region-aware editing and profile-application tests. |
+| Game EEPROM profile attachment | Identify title by exact four-byte ROM serial and matching serial in a valid 128-byte EEPROM; build EEPROM with `SettingsManager.from_rom()` / `from_serial()`, then attach via `NaomiSettingsPatcher.put_eeprom()` | No fixed ROM offset/replacement pair. Library-managed settings stub and EEPROM payload; patcher updates ROM data. | Apply per-game settings on next netboot rather than merely saving a JSON profile on the server | High for API mechanism; medium for safe integration into this app because it requires protection handling, send-path integration, cache invalidation and cabinet validation. Deferred. |
+| Ikaruga settings | Game serial/definition; Ikaruga uses SRAM rather than the standard game EEPROM | 32 KiB SRAM via `NaomiSettingsPatcher.put_sram()`; no fixed byte patch | Preserve/apply Ikaruga game settings | High for SRAM mechanism; deferred because attaching SRAM can overwrite saved high scores. |
+| Additional per-title Free Play / Silent Attract offsets | Historical community list gives title and offset but generally no full ROM hash or revision | Only the documented pairs in the inventory above; no new offsets verified in this source pass | Force coin-free play / suppress attract sound | Medium for the exact documented dumps, low-to-medium for unlisted revisions. No additions. |
+| Additional game-specific protection/unlock patches | Must match a named upstream patch file, image size, every explicit hunk preimage and (where known) ROM serial | No additional patch file with a stronger identification case was verified in this pass | Game-specific protection or unlock behavior | No safe addition identified. Keep current Crazy Taxi/Jambo/MVC2/CvS2 catalogue and defer weaker candidates. |
+
+### Changes and tests this pass
+
+- Documentation only: recorded the upstream README's explicit preference for EEPROM settings attachment over legacy free-play/silent-attract generators, and distinguished the documented EEPROM and SRAM mechanisms.
+- No patch bytes, patch selection defaults, ROM handling, EEPROM handling or app configuration changed.
+- No app version bump: no runtime behavior changed.
+- No unit-test source changed. The previously passing test suite remains the latest code-test evidence; this documentation-only commit will still trigger the repository's build workflow.
+- No ROM files or physical cabinet were tested. In particular, no new patch is claimed to work on hardware.
+
+### Sources re-checked
+
+- DragonMinded netboot README (patch generator deprecation, attach/edit workflow, header-protection warning, settings definitions and web UI): https://github.com/DragonMinded/netboot
+- DragonMinded upstream patch directory: https://github.com/DragonMinded/netboot/tree/trunk/patches
+- DragonMinded original Naomi Free Play / No-Attract research and MetalliC header-default discussion: https://www.arcade-projects.com/threads/universal-naomi-free-play-and-no-attract-sound-patches.11202/
+- Naomi EEPROM preset and BinaryDiff integration discussion: https://www.arcade-projects.com/threads/netboot-naomi-with-eeprom-presets.18977/
+- Naomi ROM header, EEPROM and settings API reference: https://pypi.org/project/naomiutils/
+- Naomi settings attachment implementation documentation: https://pypi.org/project/naomiutils/0.4.2/
+- Flycast Naomi EEPROM reference data (secondary cross-check, not used to invent patch offsets): https://github.com/flyinghead/flycast/blob/master/core/hw/naomi/naomi_roms_eeprom.h
