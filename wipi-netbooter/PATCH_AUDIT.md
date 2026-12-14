@@ -1,6 +1,6 @@
 # Naomi patch and header-settings audit
 
-**Updated:** 2026-11-30 (third-pass source, implementation and CI review)  
+**Updated:** 2026-12-14 (fourth-pass community settings-definition review)  
 **Repository:** cdmn1/wipi-ha, branch wipi-x86-port  
 **Scope:** wipi-netbooter/  
 **App version inspected:** 0.4.14  
@@ -303,3 +303,69 @@ The original DragonMinded community thread records the historical per-title offs
 - Naomi ROM header, EEPROM and settings API reference: https://pypi.org/project/naomiutils/
 - Naomi settings attachment implementation documentation: https://pypi.org/project/naomiutils/0.4.2/
 - Flycast Naomi EEPROM reference data (secondary cross-check, not used to invent patch offsets): https://github.com/flyinghead/flycast/blob/master/core/hw/naomi/naomi_roms_eeprom.h
+
+
+## 2026-12-14 follow-up: wider community settings-definition inventory
+
+### Research result
+
+The most useful new catalogue lead is not another safe byte patch. The Naomi EEPROM community thread's final-page update (13 May 2022) publishes a broader list of game-specific settings-definition files and a separate list of titles believed to use SRAM for persistent settings. This materially expands the list of games worth investigating for a future per-game settings UI, but it does **not** publish each game's four-byte Naomi serial, a ROM revision/hash, or a byte-level patch recipe.
+
+DragonMinded's own thread explains the definition mechanism: a settings definition is selected by the game's ROM serial; the library parses/creates a valid 128-byte EEPROM, and the settings patcher can attach that EEPROM to the ROM for netboot. DragonMinded's README documents the `attach_settings` workflow and warns that some titles require their game-specific `noprotect` patch first. The settings-stub mechanism is distinct from ordinary BinaryDiff patches and is not currently used by WiPi's saved-profile path.
+
+### Additional EEPROM-definition candidates
+
+For every title below, the identification requirement is: read the actual ROM's four-byte Naomi serial with the Naomi ROM parser and require a matching definition file for that exact serial. The community list does not state the serial values or supported dump revisions, so **do not infer serials from filenames, title strings, or the separate four-byte game ID at header offset 0x134**. Before making a title selectable in WiPi, verify that the installed `naomiutils` definition set contains the matching serial and inspect the definition's editable/read-only/conditional fields.
+
+| Candidate title | Documented mechanism | Purpose / useful settings | Identification evidence and confidence |
+|---|---|---|---|
+| The Typing of the Dead | Serial-keyed 128-byte EEPROM definition | Game/system defaults | Community-reported definition; serial and revision not listed. Medium candidate confidence; no WiPi integration verified |
+| Power Stone | Serial-keyed 128-byte EEPROM definition | Game settings | Community-reported definition; serial and revision not listed. Medium candidate confidence |
+| Power Stone 2 | Serial-keyed 128-byte EEPROM definition | Game settings | Community-reported definition; serial and revision not listed. Medium candidate confidence |
+| Capcom vs. SNK: Millennium Fight 2000 | Serial-keyed 128-byte EEPROM definition | Game settings | Community-reported definition; serial and revision not listed. Medium candidate confidence |
+| Capcom vs. SNK: Millennium Fight 2000 Pro | Serial-keyed 128-byte EEPROM definition | Game settings | Community-reported definition; serial and revision not listed. Medium candidate confidence; keep separate from the existing CvS title |
+| Capcom vs. SNK 2: Mark of the Millennium 2001 | Serial-keyed 128-byte EEPROM definition | Game settings | Community-reported definition; serial and revision not listed. Medium candidate confidence |
+| Cannon Spike | Serial-keyed 128-byte EEPROM definition | Game settings | Community-reported definition; serial and revision not listed. Medium candidate confidence |
+| Giga Wing 2 | Serial-keyed 128-byte EEPROM definition | Game settings | Community-reported definition; serial and revision not listed. Medium candidate confidence |
+| Alien Front | Serial-keyed 128-byte EEPROM definition | Game settings | Community-reported definition; serial and revision not listed. Medium candidate confidence |
+| Confidential Mission | Serial-keyed 128-byte EEPROM definition | Game settings | Community-reported definition; serial and revision not listed. Medium candidate confidence |
+| Street Fighter Zero 3 / Upper 3 | Serial-keyed 128-byte EEPROM definition | Game settings | Community-reported definition; serial and revision not listed. Medium candidate confidence. This is **not** approval to add or restore the known-bad SFZ3 Upper region-unlock patch |
+| Spikers Battle | Serial-keyed 128-byte EEPROM definition | Game settings | Community-reported definition; serial and revision not listed. Medium candidate confidence |
+| Virtua Tennis | Serial-keyed 128-byte EEPROM definition | Game settings | Community-reported definition; serial and revision not listed. Medium candidate confidence |
+| Virtua Tennis 2 | Serial-keyed 128-byte EEPROM definition | Game settings | Community-reported definition; serial and revision not listed. Medium candidate confidence |
+| Border Down | Serial-keyed 128-byte EEPROM definition | Game settings | Community-reported definition; serial and revision not listed. Medium candidate confidence |
+| Under Defeat | Serial-keyed 128-byte EEPROM definition | Game settings | Community-reported definition; serial and revision not listed. Medium candidate confidence |
+| Akatsuki Blitzkampf Ausf. Achse | Serial-keyed 128-byte EEPROM definition | Game settings | Community-reported definition; serial and revision not listed. Medium candidate confidence |
+
+DragonMinded separately stated that he had completed definitions for **Marvel vs. Capcom 2, Monkey Ball, Jambo Safari and Crazy Taxi**, and identified MVC2's `BBG0` definition in the original thread. These have stronger provenance than the broader later community inventory, although each installed ROM must still be checked by serial before editing/attaching settings.
+
+The later list also labels **Cosmic Smash** as work in progress. It is not treated as a supported candidate until a complete definition and matching serial are verified.
+
+### Additional SRAM-backed candidates (not EEPROM patches)
+
+The same community post identifies the following as games believed to use SRAM for settings/save persistence:
+
+- Ikaruga
+- Rhythm Tengoku
+- Chaos Field
+- Cleopatra Fortune
+- Burning Casino
+- Dead or Alive 2
+- Kuru Kuru Chameleon
+- Death Crimson OX
+- Virtua Fighter 4
+- Outtrigger
+
+Mechanism: a 32 KiB SRAM image, attached/restored through the SRAM path rather than a 128-byte EEPROM definition. The source does not publish per-title SRAM layouts, ROM serials or revision hashes in that post. Treat this as a research list only. SRAM may contain high scores and progress as well as settings; blindly applying a saved SRAM can overwrite user data. Ikaruga's SRAM use is independently documented by the naomiutils reference; the remaining entries are community-reported and need title-by-title confirmation.
+
+### Exact offsets, expected/replacement bytes, and patch decision
+
+No new byte-patch definition was added. The community inventory above describes data-driven EEPROM/SRAM mechanisms, not ROM byte hunks; it supplies no offsets or expected/replacement bytes. No offsets have been inferred.
+
+The existing direct-byte catalogue and vendored BinaryDiff files remain unchanged. The app still validates every explicit expected byte and declared image size before applying a BinaryDiff patch. The existing Illvelo Force Free Play patch is unchanged. The known problematic SFZ3 Upper region-unlock remains absent, and legacy saved selections remain filtered.
+
+### Implementation status and next safe step
+
+WiPi's EEPROM editor currently saves profiles locally in `/data/naomi_settings_profiles.json`; it does not yet attach those profiles to outgoing ROMs. Therefore none of the additional EEPROM-definition candidates becomes operational merely by documenting its existence. The safe next step is a separate feature: enumerate installed definitions by actual ROM serial, display only matching definitions, then attach a validated 128-byte EEPROM after applying any required upstream `noprotect` patch. That workflow needs unit tests for serial mismatch, malformed EEPROM length, protection-patch preconditions, idempotent replacement of existing attached settings, and preservation of the original source ROM. It also needs cabinet testing before being described as working.
+
+No app version bump was made in this documentation-only update. No runtime code changed and no new byte patches were enabled.
